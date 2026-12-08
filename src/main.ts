@@ -3,6 +3,10 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js';
+import { grassField } from './world/grass';
+import { HIGH_QUALITY, setBlink } from './characters/parts';
 import { buildCastle } from './world/castle';
 import { bush, flowers, tree } from './world/nature';
 import { cobbleTexture, grassTexture } from './world/textures';
@@ -16,7 +20,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.NeutralToneMapping; // conserva mejor los colores cálidos
-renderer.toneMappingExposure = 1.0;
+renderer.toneMappingExposure = 1.15;
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xcde8f6, 30, 80);
@@ -34,12 +38,29 @@ const sky = new THREE.Mesh(
 );
 scene.add(sky);
 
+// Iluminación ambiental realista: el cielo y el pasto se reflejan en los materiales
+{
+  const envScene = new THREE.Scene();
+  envScene.add(sky.clone());
+  const envGround = new THREE.Mesh(new THREE.CircleGeometry(100, 32), new THREE.MeshBasicMaterial({ color: 0xb8b08e }));
+  envGround.rotation.x = -Math.PI / 2;
+  envGround.position.y = -2;
+  envScene.add(envGround);
+  const sunDisc = new THREE.Mesh(new THREE.SphereGeometry(8, 16, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xfff0d0).multiplyScalar(8) }));
+  sunDisc.position.set(60, 90, 70);
+  envScene.add(sunDisc);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(envScene, 0.02).texture;
+  scene.environmentIntensity = 0.55;
+}
+
 // Luces cálidas de "película"
-scene.add(new THREE.HemisphereLight(0xe8f4ff, 0x8cbf6a, 1.4));
+scene.add(new THREE.HemisphereLight(0xeef6ff, 0xc9b48f, 0.9));
 const sun = new THREE.DirectionalLight(0xffe6c4, 2.6);
 sun.position.set(6, 10, 7);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(HIGH_QUALITY ? 4096 : 2048, HIGH_QUALITY ? 4096 : 2048);
+sun.shadow.radius = 4;
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.02;
 Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 40 });
@@ -86,7 +107,10 @@ for (const [x, z] of [[-3.6, -2], [3.8, -1.5], [-2.8, 2.6], [3.2, 2.8]]) {
   b.position.set(x, 0, z);
   scene.add(b);
 }
-scene.add(flowers(160, 14, (x, z) => Math.hypot(x, z) < 3.4 || (Math.abs(x) < 2 && z < 0)));
+const avoidPath = (x: number, z: number) => Math.hypot(x, z) < 3.3 || (Math.abs(x) < 1.7 && z < 0 && z > -15);
+scene.add(flowers(160, 14, avoidPath));
+const grassBlades = grassField(HIGH_QUALITY ? 60000 : 20000, 16, avoidPath);
+scene.add(grassBlades.mesh);
 
 // Nubes
 const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 1 });
@@ -170,7 +194,15 @@ for (const [label, fn] of buttons) {
 // ---------- Efecto de brillo suave (bloom) ----------
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.25, 0.6, 0.92);
+// Sombras de contacto suaves (ambient occlusion): los objetos "se asientan" en el mundo
+const ao = new GTAOPass(scene, camera, 512, 512);
+ao.blendIntensity = 0.8;
+ao.updateGtaoMaterial({ radius: 0.35, distanceFallOff: 1, thickness: 1 });
+composer.addPass(ao);
+// Fondo un poco desenfocado, como en una película
+const dof = new BokehPass(scene, camera, { focus: 4.5, aperture: 0.0025, maxblur: 0.006 });
+composer.addPass(dof);
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0.6, 0.95);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -179,6 +211,7 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
   composer.setSize(w, h);
+  (dof.uniforms as Record<string, { value: number }>).focus.value = camera.position.length();
   camera.aspect = w / h;
   const vfov = THREE.MathUtils.degToRad(camera.fov);
   const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
@@ -193,16 +226,28 @@ resize();
 
 // ---------- Animación ----------
 const clock = new THREE.Clock();
+let frames = 0, slowChecked = false;
 renderer.setAnimationLoop(() => {
   const t = clock.getElapsedTime();
+  // Si el aparato va lento, se apagan los efectos más pesados
+  frames++;
+  if (!slowChecked && t > 3) {
+    slowChecked = true;
+    if (frames / t < 28) {
+      ao.enabled = false;
+      dof.enabled = false;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+      resize();
+    }
+  }
   // Niño: respira, saluda y parpadea
   avatar.root.position.y = Math.sin(t * 2) * 0.008;
   avatar.head.rotation.z = Math.sin(t * 1.3) * 0.05;
   avatar.head.rotation.y = Math.sin(t * 0.7) * 0.12;
   avatar.armR.rotation.z = 2.6 + Math.sin(t * 6) * 0.25;
   avatar.armL.rotation.z = -0.12 - Math.sin(t * 2) * 0.03;
-  const blink = (t % 3.5) < 0.12 ? 0.1 : 1;
-  avatar.head.traverse((o) => { if (o.name === 'eye') o.scale.y = blink; });
+  const bt = t % 3.5;
+  setBlink(avatar.head, bt < 0.16 ? Math.sin((bt / 0.16) * Math.PI) : 0);
   // Perrito: mueve la cola, ladea la cabeza y las orejas
   puppy.tail.rotation.y = Math.sin(t * 12) * 0.6;
   puppy.head.rotation.z = Math.sin(t * 0.9) * 0.18;
@@ -210,8 +255,9 @@ renderer.setAnimationLoop(() => {
   puppy.earL.rotation.x = Math.sin(t * 3) * 0.08;
   puppy.earR.rotation.x = Math.sin(t * 3 + 1) * 0.08;
   puppy.body.position.y = Math.abs(Math.sin(t * 2)) * 0.01;
-  const pblink = ((t + 1.7) % 4) < 0.12 ? 0.1 : 1;
-  puppy.head.traverse((o) => { if (o.name === 'eye') o.scale.y = pblink; });
+  const pt = (t + 1.7) % 4;
+  setBlink(puppy.head, pt < 0.16 ? Math.sin((pt / 0.16) * Math.PI) : 0);
+  grassBlades.uniforms.time.value = t;
   // Ambiente
   flag.rotation.y = Math.sin(t * 4) * 0.25;
   for (const c of clouds) { c.position.x += 0.008; if (c.position.x > 60) c.position.x = -60; }

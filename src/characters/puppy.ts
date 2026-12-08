@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { blush, capsule, eye, fabric, mat, onSurface, smile, sphere } from './parts';
+import { blush, capsule, eye, fabric, furShells, mat, onSurface, smile, sphere, taperedTube } from './parts';
 
 // Perrito (relleno de la Fase 1). Las 6 razas son variaciones de color y forma del mismo modelo.
 
@@ -62,9 +62,11 @@ const HX = 0.3, HY = 0.27, HZ = 0.27;
 export function buildPuppy(o: PuppyOptions): PuppyRig {
   const def = BREEDS[o.breed];
   const coat = def.coats[Math.min(o.coat, def.coats.length - 1)];
-  const mainM = fabric(coat.main);
-  const lightM = fabric(coat.light);
-  const darkM = fabric(coat.dark ?? coat.main);
+  const fur = (c: string) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.9, sheen: 1, sheenRoughness: 0.5, sheenColor: new THREE.Color(c).lerp(new THREE.Color(0xffffff), 0.4) });
+  const mainM = fur(coat.main);
+  const lightM = fur(coat.light);
+  const darkM = fur(coat.dark ?? coat.main);
+  const furLen = def.fluffy ? 0.16 : 0.08;
   const earScale = { small: 0.8, medium: 1, large: 1.25 }[o.earSize];
   const legLen = def.shortLegs ? 0.13 : 0.24;
   const lift = def.shortLegs ? -0.08 : 0;
@@ -78,16 +80,19 @@ export function buildPuppy(o: PuppyOptions): PuppyRig {
   torso.scale.set(0.9, 1.1, 1.05);
   torso.position.set(0, 0.36 + lift, -0.04);
   torso.rotation.x = -0.25;
+  furShells(torso, 0.27, coat.main, furLen);
   body.add(torso);
   if (def.saddle) {
     const saddle = sphere(0.25, darkM);
     saddle.scale.set(0.85, 0.9, 0.9);
     saddle.position.set(0, 0.42 + lift, -0.1);
+    furShells(saddle, 0.25, coat.dark ?? coat.main, furLen);
     body.add(saddle);
   }
   const chest = sphere(0.2, lightM);
   chest.scale.set(1, 1.15, 0.75);
   chest.position.set(0, 0.38 + lift, 0.1);
+  furShells(chest, 0.2, coat.light, furLen * 1.3);
   body.add(chest);
 
   // Patas traseras (ancas) y delanteras
@@ -95,6 +100,7 @@ export function buildPuppy(o: PuppyOptions): PuppyRig {
     const haunch = sphere(0.15, mainM);
     haunch.scale.set(0.75, 0.85, 1.2);
     haunch.position.set(s * 0.18, 0.17 + lift * 0.5, -0.06);
+    furShells(haunch, 0.15, coat.main, furLen);
     body.add(haunch);
     const backPaw = sphere(0.07, lightM, 20);
     backPaw.scale.set(1, 0.7, 1.5);
@@ -116,6 +122,7 @@ export function buildPuppy(o: PuppyOptions): PuppyRig {
       const a = (i / 12) * Math.PI * 2;
       const puff = sphere(0.1, i % 2 ? lightM : mainM, 16);
       puff.position.set(Math.cos(a) * 0.2, 0.58 + lift + Math.sin(a * 2) * 0.02, Math.sin(a) * 0.16 + 0.02);
+      furShells(puff, 0.1, i % 2 ? coat.light : coat.main, 0.2);
       body.add(puff);
     }
   }
@@ -147,12 +154,14 @@ export function buildPuppy(o: PuppyOptions): PuppyRig {
   body.add(head);
   const skull = sphere(1, def.mask ? darkM : mainM, 48);
   skull.scale.set(HX, HY, HZ);
+  furShells(skull, 1, def.mask ? coat.dark ?? coat.main : coat.main, furLen * 0.45);
   head.add(skull);
   if (def.mask) {
     // Cara blanca del husky
     const face = sphere(1, lightM, 40);
     face.scale.set(HX * 0.92, HY * 0.75, HZ * 0.9);
     face.position.set(0, -0.06, 0.04);
+    furShells(face, 1, coat.light, furLen * 0.4);
     head.add(face);
     for (const s of [-1, 1]) {
       const brow = sphere(0.04, lightM, 12);
@@ -164,6 +173,7 @@ export function buildPuppy(o: PuppyOptions): PuppyRig {
   const muzzle = sphere(0.14, lightM, 32);
   muzzle.scale.set(1.15, 0.82, 0.95);
   muzzle.position.set(0, -0.08, 0.2);
+  furShells(muzzle, 0.14, coat.light, 0.05);
   head.add(muzzle);
   const nose = sphere(0.05, mat('#1d1616', { roughness: 0.15, clearcoat: 1 }), 20);
   nose.scale.set(1.35, 0.95, 1);
@@ -188,9 +198,16 @@ export function buildPuppy(o: PuppyOptions): PuppyRig {
   const leftColor = o.eyes === 'blue' || o.eyes === 'two-color' ? '#4d8fd6' : '#5a3418';
   const rightColor = o.eyes === 'blue' ? '#4d8fd6' : '#5a3418';
   for (const s of [-1, 1]) {
-    const e = onSurface(eye(0.075, s < 0 ? leftColor : rightColor), HX, HY, HZ, s * 0.12, 0.04, -0.02);
+    const e = onSurface(eye(0.075, s < 0 ? leftColor : rightColor, def.mask ? lightM : mainM, '#2a1a12'), HX, HY, HZ, s * 0.12, 0.05, -0.012);
     head.add(e);
     head.add(onSurface(blush(0.05), HX, HY, HZ, s * 0.2, -0.06, 0.002));
+  }
+
+  // Cejitas (manchas expresivas, como en los dibujos animados)
+  for (const s of [-1, 1]) {
+    const brow = onSurface(sphere(0.028, def.mask ? lightM : mat(new THREE.Color(coat.main).multiplyScalar(0.75).getStyle()), 12), HX, HY, HZ, s * 0.11, 0.16, -0.004);
+    brow.scale.set(1.4, 0.7, 0.5);
+    head.add(brow);
   }
 
   // Orejas
@@ -203,6 +220,7 @@ export function buildPuppy(o: PuppyOptions): PuppyRig {
       const ear = sphere(0.13, earM, 28);
       ear.scale.set(0.42 * earScale, 1.15 * earScale, 0.8 * earScale);
       ear.position.y = -0.13 * earScale;
+      furShells(ear, 0.13, def.mask ? coat.dark ?? coat.main : coat.main, 0.12);
       pivot.add(ear);
       pivot.rotation.z = s * 0.28;
     } else {
@@ -227,8 +245,7 @@ export function buildPuppy(o: PuppyOptions): PuppyRig {
   const curve = def.curlTail
     ? new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0.2, -0.12), new THREE.Vector3(0, 0.34, -0.02), new THREE.Vector3(0, 0.3, 0.1)])
     : new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0.12, -0.15), new THREE.Vector3(0, 0.3, -0.2)]);
-  const tailMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, def.fluffy || def.curlTail ? 0.06 : 0.045, 12), def.mask ? darkM : mainM);
-  tailMesh.castShadow = true;
+  const tailMesh = taperedTube(curve.points, def.fluffy || def.curlTail ? 0.075 : 0.055, def.mask ? darkM : mainM, 0.5);
   const tip = sphere(def.fluffy || def.curlTail ? 0.065 : 0.05, def.saddle ? lightM : def.mask ? lightM : mainM, 16);
   tip.position.copy(curve.getPoint(1));
   tail.add(tailMesh, tip);
