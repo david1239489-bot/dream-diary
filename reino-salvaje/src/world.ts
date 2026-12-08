@@ -841,7 +841,7 @@ export class World {
     (this.skyMat.uniforms.top.value as THREE.Color).copy(top);
     (this.skyMat.uniforms.bottom.value as THREE.Color).copy(bot);
     (this.scene.fog as THREE.Fog).color.copy(bot);
-    this.hemi.intensity = 0.45 + dayF * 0.55;
+    this.hemi.intensity = 0.35 + dayF * 0.35;
     this.hemi.color.copy(new THREE.Color(0x4050a0).lerp(new THREE.Color(0xbfd8ff), dayF));
     this.sky.position.copy(focus);
     this.sunMesh.position.copy(sunDir).multiplyScalar(400);

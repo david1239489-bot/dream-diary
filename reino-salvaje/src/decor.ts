@@ -201,7 +201,8 @@ export class Decorations {
       g.translate(Math.cos(a) * r, h / 2 - 6, Math.sin(a) * r);
       parts.push(g);
     }
-    const mesh = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }));
+    // sin niebla para que no se vean como una pared gris; el tono azulado da la distancia
+    const mesh = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true, fog: false, color: 0xc8d4e8 }));
     mesh.receiveShadow = true;
     this.group.add(mesh);
   }

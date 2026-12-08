@@ -5,6 +5,10 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+
+/** Cielo HDRI de Poly Haven (CC0). Ver public/assets/reino-salvaje/LICENCIAS.md */
+const HDRI_URL = '../assets/reino-salvaje/hdri/spruit_sunrise_1k.hdr';
 
 // "Look" de película: brillo en luces (bloom), corrección de color y viñeta suave.
 
@@ -30,6 +34,7 @@ export class PostFX {
   readonly bloom: UnrealBloomPass;
   readonly grade: ShaderPass;
   enabled = true;
+  hdriLoaded = false;
 
   constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, mobile: boolean) {
     const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: mobile ? 0 : 4 });
@@ -41,10 +46,18 @@ export class PostFX {
     this.composer.addPass(this.grade);
     this.composer.addPass(new OutputPass());
     // Reflejos suaves del ambiente en metales y superficies
+    // Mientras carga el HDRI se usa un ambiente neutro generado por código
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environmentIntensity = 0.35;
-    pmrem.dispose();
+    new HDRLoader().load(HDRI_URL, (hdr) => {
+      hdr.mapping = THREE.EquirectangularReflectionMapping;
+      const env = pmrem.fromEquirectangular(hdr).texture;
+      hdr.dispose();
+      pmrem.dispose();
+      scene.environment = env;
+      this.hdriLoaded = true;
+    }, undefined, () => { pmrem.dispose(); console.warn('No se pudo cargar el HDRI; se usa la luz por defecto'); });
   }
 
   setSize(w: number, h: number) {
@@ -57,7 +70,7 @@ export class PostFX {
     this.bloom.strength = 0.22 + n * 0.5;
     this.bloom.threshold = 1.0 - n * 0.3;
     this.grade.uniforms.warmth.value = 0.04 - n * 0.06;
-    scene.environmentIntensity = 0.35 - n * 0.25;
+    scene.environmentIntensity = this.hdriLoaded ? 0.55 - n * 0.48 : 0.35 - n * 0.25;
   }
 
   render() { this.composer.render(); }
