@@ -17,7 +17,7 @@ function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => 
 /** Pared de casa medieval: yeso claro con vigas de madera oscura. */
 export function timberTexture() {
   return canvasTex(256, 256, (g) => {
-    g.fillStyle = '#e6d6b4'; g.fillRect(0, 0, 256, 256);
+    g.fillStyle = '#cdbd9c'; g.fillRect(0, 0, 256, 256);
     for (let i = 0; i < 900; i++) {
       g.fillStyle = `rgba(${120 + Math.random() * 60},${100 + Math.random() * 50},70,${Math.random() * 0.08})`;
       g.fillRect(Math.random() * 256, Math.random() * 256, 3 + Math.random() * 8, 2 + Math.random() * 6);

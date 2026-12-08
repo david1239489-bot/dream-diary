@@ -180,7 +180,7 @@ export class Decorations {
   private buildMountains() {
     // Anillo de montañas lejanas con nieve en la cima
     const parts: THREE.BufferGeometry[] = [];
-    const rock = new THREE.Color(0x6e6a66), dark = new THREE.Color(0x45423f), snow = new THREE.Color(0xf4f6fa);
+    const rock = new THREE.Color(0x6a655e), dark = new THREE.Color(0x2c3a24), snow = new THREE.Color(0xe8ecf2);
     for (let i = 0; i < 34; i++) {
       const a = (i / 34) * Math.PI * 2 + this.rng() * 0.12;
       const r = 120 + this.rng() * 40;
@@ -193,7 +193,7 @@ export class Decorations {
       const c = new THREE.Color();
       for (let k = 0; k < p.count; k++) {
         const y = (p.getY(k) + h / 2) / h;
-        c.copy(dark).lerp(rock, Math.min(1, y * 1.6));
+        c.copy(dark).lerp(rock, Math.min(1, Math.max(0, y - 0.15) * 2.2));
         if (y > 0.62 + fbm(p.getX(k) * 0.1, p.getZ(k) * 0.1) * 0.2) c.copy(snow);
         cols[k * 3] = c.r; cols[k * 3 + 1] = c.g; cols[k * 3 + 2] = c.b;
       }
@@ -202,7 +202,7 @@ export class Decorations {
       parts.push(g);
     }
     // sin niebla para que no se vean como una pared gris; el tono azulado da la distancia
-    const mesh = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true, fog: false, color: 0xc8d4e8 }));
+    const mesh = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }));
     mesh.receiveShadow = true;
     this.group.add(mesh);
   }

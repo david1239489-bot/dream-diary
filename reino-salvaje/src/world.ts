@@ -150,7 +150,7 @@ export class World {
     this.moonMesh = new THREE.Mesh(new THREE.SphereGeometry(9, 16, 8), new THREE.MeshBasicMaterial({ color: 0xdfe6ff, fog: false }));
     sky.add(this.sunMesh, this.moonMesh);
 
-    scene.fog = new THREE.Fog(0xa8c8e0, 45, 230);
+    scene.fog = new THREE.Fog(0xa8c8e0, 70, 330);
 
     this.buildTerrain();
     this.water = this.buildPond();
@@ -541,7 +541,7 @@ export class World {
   private buildTrees() {
     const rng = this.rng;
     const barkMat = new THREE.MeshStandardMaterial({ map: barkTexture(), roughness: 1, normalMap: noiseNormalTexture(128, 3) });
-    const birchMat = new THREE.MeshStandardMaterial({ color: 0xe8e4da, roughness: 0.8 });
+    const birchMat = new THREE.MeshStandardMaterial({ color: 0xc9c4b8, roughness: 0.85 });
     // Follaje que se mece con el viento (más arriba = más movimiento)
     const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, flatShading: true });
     leafMat.onBeforeCompile = (shader) => {
@@ -830,7 +830,7 @@ export class World {
     this.sun.position.copy(focus).addScaledVector(lightDir, 80);
     this.sun.target.position.copy(focus);
     const sunCol = new THREE.Color(0xfff1d6).lerp(new THREE.Color(0xff9a50), duskF * 0.7);
-    if (elev > -0.05) { this.sun.color.copy(sunCol); this.sun.intensity = 0.25 + dayF * 2.6; }
+    if (elev > -0.05) { this.sun.color.copy(sunCol); this.sun.intensity = 0.25 + dayF * 2.2; }
     else { this.sun.color.set(0x9fb4ff); this.sun.intensity = 0.7; }
 
     const skyTopDay = new THREE.Color(0x1f5fc0), skyBotDay = new THREE.Color(0x8fbfe6);

@@ -144,7 +144,7 @@ export function buildHuman(look: HumanLook): HumanRig {
   let cape: THREE.Group[] | undefined;
   if (look.cape !== undefined) {
     cape = [];
-    const capeTex = emblemTexture('#121216', '#e8e6e0');
+    const capeTex = emblemTexture('#121216', '#bdb9b0');
     const capeMat = new THREE.MeshStandardMaterial({ color: armored ? 0xffffff : look.cape, map: armored ? capeTex : clothMap(), roughness: 0.9, side: THREE.DoubleSide });
     let parent: THREE.Object3D = torso;
     const segH = 0.32;
@@ -380,7 +380,7 @@ export interface DogRig {
 }
 
 export function buildSamoyed(furLayers = 9): DogRig {
-  const WHITE = 0xf4f1ea, TIP = 0xffffff;
+  const WHITE = 0xe6e2da, TIP = 0xf2f0ec;
   const base = new THREE.MeshStandardMaterial({ color: 0xd9d3c8, roughness: 1 });
   const black = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.3 });
   const root = new THREE.Group();

@@ -68,9 +68,10 @@ export class PostFX {
   /** De noche el bloom resalta más (fuego, faroles, hongos, luciérnagas). */
   setNight(n: number, scene: THREE.Scene) {
     this.bloom.strength = 0.22 + n * 0.5;
-    this.bloom.threshold = 1.0 - n * 0.3;
+    // de día solo brilla lo que emite luz (fuego, magia); de noche, faroles y luciérnagas
+    this.bloom.threshold = 2.6 - n * 1.8;
     this.grade.uniforms.warmth.value = 0.04 - n * 0.06;
-    scene.environmentIntensity = this.hdriLoaded ? 0.55 - n * 0.48 : 0.35 - n * 0.25;
+    scene.environmentIntensity = this.hdriLoaded ? 0.4 - n * 0.34 : 0.35 - n * 0.25;
   }
 
   render() { this.composer.render(); }
