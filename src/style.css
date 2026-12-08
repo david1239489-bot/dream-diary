@@ -16,3 +16,12 @@ html, body {
   text-shadow: 0 2px 0 rgba(255,255,255,.6);
 }
 .subtitle { margin: 6px 0 0; color: #1f2a44; font-size: clamp(14px, 2.4vw, 20px); opacity: .85; }
+#demo {
+  position: absolute; left: 0; right: 0; bottom: max(16px, env(safe-area-inset-bottom));
+  display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 0 12px; pointer-events: auto;
+}
+#demo button {
+  min-height: 44px; padding: 0 16px; border: 0; border-radius: 22px; font: 600 15px system-ui, sans-serif;
+  background: rgba(31, 42, 68, .88); color: #fff; box-shadow: 0 4px 12px rgba(0,0,0,.2); cursor: pointer;
+}
+#demo button:active { transform: scale(.96); }

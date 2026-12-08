@@ -1,16 +1,22 @@
 import * as THREE from 'three';
+import { stoneTexture } from './textures';
+
+const stoneMap = stoneTexture();
+function stone(rx: number, ry: number, tint = 0xffffff) {
+  const t = stoneMap.clone();
+  t.repeat.set(rx * 2, ry * 2);
+  t.needsUpdate = true;
+  return new THREE.MeshStandardMaterial({ map: t, color: tint, roughness: 0.95 });
+}
 
 // Castillo de relleno (Fase 1): figuras simples con los colores de las referencias.
-const STONE = 0xa9b8cc;
-const STONE_DARK = 0x8496ad;
 const ROOF = 0x7f8fa6;
-const DOOR = 0x6c7fa0;
 
 function tower(radius: number, height: number, roofHeight: number): THREE.Group {
   const g = new THREE.Group();
   const body = new THREE.Mesh(
     new THREE.CylinderGeometry(radius, radius * 1.05, height, 20),
-    new THREE.MeshStandardMaterial({ color: STONE, roughness: 0.9 }),
+    stone(3, height / 2),
   );
   body.position.y = height / 2;
   body.castShadow = body.receiveShadow = true;
@@ -22,7 +28,7 @@ function tower(radius: number, height: number, roofHeight: number): THREE.Group 
   roof.castShadow = true;
   const win = new THREE.Mesh(
     new THREE.CapsuleGeometry(radius * 0.16, radius * 0.3, 4, 8),
-    new THREE.MeshStandardMaterial({ color: DOOR }),
+    new THREE.MeshStandardMaterial({ color: 0xffd58a, emissive: 0xffb347, emissiveIntensity: 0.9 }),
   );
   win.position.set(0, height * 0.7, radius * 0.98);
   g.add(body, roof, win);
@@ -35,14 +41,14 @@ export function buildCastle(): THREE.Group {
   // Muro central
   const wall = new THREE.Mesh(
     new THREE.BoxGeometry(10, 5, 2),
-    new THREE.MeshStandardMaterial({ color: STONE_DARK, roughness: 0.95 }),
+    stone(4, 2.5, 0xdde3ec),
   );
   wall.position.y = 2.5;
   wall.castShadow = wall.receiveShadow = true;
   castle.add(wall);
 
   // Almenas
-  const crenelMat = new THREE.MeshStandardMaterial({ color: STONE_DARK });
+  const crenelMat = stone(0.5, 0.4, 0xdde3ec);
   for (let i = -4.5; i <= 4.5; i += 1.5) {
     const c = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.7, 2), crenelMat);
     c.position.set(i, 5.35, 0);
@@ -53,8 +59,9 @@ export function buildCastle(): THREE.Group {
   // Puerta (arco)
   const door = new THREE.Mesh(
     new THREE.CapsuleGeometry(1.1, 1.4, 4, 16),
-    new THREE.MeshStandardMaterial({ color: DOOR }),
+    new THREE.MeshStandardMaterial({ color: 0x8a5a36, roughness: 0.8 }),
   );
+  door.name = 'door';
   door.position.set(0, 1.2, 1.01);
   door.scale.z = 0.05;
   castle.add(door);
