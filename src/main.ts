@@ -152,8 +152,12 @@ function rebuildPuppy() {
 function shadows(o: THREE.Object3D) {
   o.traverse((c) => { if ((c as THREE.Mesh).isMesh) c.castShadow = true; });
 }
+const t0 = performance.now();
 rebuildAvatar();
+console.log('avatar ms', Math.round(performance.now() - t0));
+const t1 = performance.now();
 rebuildPuppy();
+console.log('puppy ms', Math.round(performance.now() - t1));
 
 // Botones de muestra para ver la personalización
 const breeds = Object.keys(BREEDS) as Breed[];
@@ -219,6 +223,8 @@ function resize() {
   const dist = Math.max(1.3 / Math.tan(vfov / 2), 1.45 / Math.tan(hfov / 2));
   camera.position.set(0.2, 1.35, dist + 0.3);
   camera.lookAt(0, h > w ? 1.0 : 0.95, 0);
+  if (location.hash === '#face') { camera.position.set(-0.4, 1.4, 1.6); camera.lookAt(-0.5, 1.35, 0); }
+  if (location.hash === '#dog') { camera.position.set(0.7, 0.75, 1.5); camera.lookAt(0.6, 0.55, 0.2); }
   camera.updateProjectionMatrix();
 }
 window.addEventListener('resize', resize);

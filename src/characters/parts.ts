@@ -147,7 +147,7 @@ function irisTexture(color: string) {
  * Ojo grande y expresivo, mira hacia +Z: blanco, iris con textura, córnea brillante,
  * párpado superior e inferior (para parpadear) y brillos.
  */
-export function eye(size: number, irisColor: string, lidMat: THREE.Material, lashColor = '#2a1d18') {
+export function eye(size: number, irisColor: string, lidMat: THREE.Material, lashColor = '#2a1d18', openAngle = -0.95) {
   const g = new THREE.Group();
   g.name = 'eye';
   const sx = 1, sy = 1.12, sz = 0.62;
@@ -188,8 +188,8 @@ export function eye(size: number, irisColor: string, lidMat: THREE.Material, las
   lash.scale.set(sx, sz * 1.12, 1);
   lash.rotation.x = Math.PI / 2;
   upper.add(lash);
-  upper.rotation.x = -0.95; // abierto: el párpado apenas roza la parte de arriba del iris
-  upper.userData.open = -0.95;
+  upper.rotation.x = openAngle; // abierto: el párpado roza la parte de arriba del iris
+  upper.userData.open = openAngle;
   g.add(upper);
 
   const lower = new THREE.Mesh(new THREE.SphereGeometry(size * 1.06, 40, 12, 0, Math.PI * 2, Math.PI * 0.78, Math.PI * 0.22), lidMat);
