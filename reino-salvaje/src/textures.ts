@@ -214,3 +214,60 @@ export function plankTexture() {
     g.fillStyle = '#3a2a1a'; g.fillRect(0, 40, 128, 10); g.fillRect(0, 200, 128, 10);
   });
 }
+
+/** Atlas de hojas con transparencia (2x2 variantes). kind: hojas anchas, agujas de pino o abedul. */
+export function leafAtlasTexture(kind: 'broad' | 'needle' | 'birch') {
+  const S = 512;
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  let seed = kind === 'broad' ? 3 : kind === 'needle' ? 7 : 11;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const greens = kind === 'birch'
+    ? [[150, 170, 70], [120, 150, 60], [175, 180, 85], [100, 130, 50]]
+    : kind === 'needle' ? [[70, 100, 55], [55, 85, 45], [85, 115, 60], [60, 95, 50]]
+    : [[95, 135, 55], [75, 115, 45], [120, 150, 65], [85, 120, 40]];
+  for (let q = 0; q < 4; q++) {
+    const ox = (q % 2) * S / 2, oy = Math.floor(q / 2) * S / 2, H = S / 2;
+    g.save(); g.beginPath(); g.rect(ox, oy, H, H); g.clip();
+    if (kind === 'needle') {
+      // rama con agujas
+      for (let b = 0; b < 3; b++) {
+        const x0 = ox + H * (0.2 + rnd() * 0.6), y0 = oy + H * 0.95, ang = -Math.PI / 2 + (rnd() - 0.5) * 0.8;
+        const len = H * (0.6 + rnd() * 0.3);
+        g.strokeStyle = '#3a2a1c'; g.lineWidth = 3;
+        g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 + Math.cos(ang) * len, y0 + Math.sin(ang) * len); g.stroke();
+        for (let i = 0; i < 70; i++) {
+          const t = rnd(), px = x0 + Math.cos(ang) * len * t, py = y0 + Math.sin(ang) * len * t;
+          const side = rnd() < 0.5 ? -1 : 1, a2 = ang + side * (0.6 + rnd() * 0.6), l2 = H * (0.08 + rnd() * 0.1) * (1.2 - t * 0.6);
+          const col = greens[Math.floor(rnd() * 4)];
+          g.strokeStyle = `rgb(${col[0]},${col[1]},${col[2]})`; g.lineWidth = 2.2;
+          g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.cos(a2) * l2, py + Math.sin(a2) * l2); g.stroke();
+        }
+      }
+    } else {
+      const n = kind === 'birch' ? 34 : 26;
+      for (let i = 0; i < n; i++) {
+        const cx = ox + H * (0.12 + rnd() * 0.76), cy = oy + H * (0.12 + rnd() * 0.76);
+        const L = H * (kind === 'birch' ? 0.09 : 0.13) * (0.7 + rnd() * 0.6), Wd = L * (kind === 'birch' ? 0.62 : 0.5);
+        const ang = rnd() * Math.PI * 2;
+        const col = greens[Math.floor(rnd() * 4)], sh = 0.8 + rnd() * 0.35;
+        g.save(); g.translate(cx, cy); g.rotate(ang);
+        const grad = g.createLinearGradient(0, -Wd, 0, Wd);
+        grad.addColorStop(0, `rgb(${col[0] * sh * 1.15 | 0},${col[1] * sh * 1.15 | 0},${col[2] * sh | 0})`);
+        grad.addColorStop(1, `rgb(${col[0] * sh * 0.7 | 0},${col[1] * sh * 0.75 | 0},${col[2] * sh * 0.7 | 0})`);
+        g.fillStyle = grad;
+        g.beginPath(); g.moveTo(-L, 0);
+        g.quadraticCurveTo(-L * 0.2, -Wd * 1.3, L, 0);
+        g.quadraticCurveTo(-L * 0.2, Wd * 1.3, -L, 0); g.fill();
+        g.strokeStyle = 'rgba(40,50,20,0.45)'; g.lineWidth = 1.2;
+        g.beginPath(); g.moveTo(-L * 1.25, 0); g.lineTo(L * 0.9, 0); g.stroke();
+        g.restore();
+      }
+    }
+    g.restore();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}

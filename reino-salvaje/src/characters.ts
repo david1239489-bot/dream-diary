@@ -1,21 +1,21 @@
 import * as THREE from 'three';
+import { pbrSet } from './pbr';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { clothTexture, leatherTexture, furNoiseTexture, noiseNormalTexture } from './textures';
+import { clothTexture, leatherTexture, furNoiseTexture } from './textures';
 
 // Personajes 3D estilizados (estilo RPG animado): héroe, aldeanos, Samoyedo y araña.
 // Todo hecho con geometría + materiales; cada uno trae sus articulaciones para animarlo.
 
 // ---------------------------------------------------------------- materiales compartidos
 
-let _cloth: THREE.Texture | null = null, _leather: THREE.Texture | null = null, _metalN: THREE.Texture | null = null;
+let _cloth: THREE.Texture | null = null, _leather: THREE.Texture | null = null;
 const clothMap = () => (_cloth ??= clothTexture());
 const leatherMap = () => (_leather ??= leatherTexture());
-const metalNormal = () => (_metalN ??= noiseNormalTexture(128, 0.8));
 
 export const mat = {
   cloth: (color: number) => new THREE.MeshStandardMaterial({ color, map: clothMap(), roughness: 0.92 }),
   leather: (color: number) => new THREE.MeshStandardMaterial({ color, map: leatherMap(), roughness: 0.7 }),
-  metal: (color: number, rough = 0.32) => new THREE.MeshStandardMaterial({ color, metalness: 0.88, roughness: rough, normalMap: metalNormal(), normalScale: new THREE.Vector2(0.25, 0.25) }),
+  metal: (color: number, rough = 0.32) => new THREE.MeshStandardMaterial({ color, metalness: 0.9, roughness: Math.min(1, rough / 0.4), roughnessMap: pbrSet('metal').roughnessMap, normalMap: pbrSet('metal').normalMap, normalScale: new THREE.Vector2(0.6, 0.6) }),
   skin: (color: number) => new THREE.MeshStandardMaterial({ color, roughness: 0.55, emissive: new THREE.Color(color).multiplyScalar(0.06) }),
   plain: (color: number, rough = 0.7) => new THREE.MeshStandardMaterial({ color, roughness: rough }),
 };
@@ -342,7 +342,7 @@ export function addFur(target: THREE.Mesh, color: number, length: number, layers
   const group = new THREE.Group();
   for (let i = 1; i <= layers; i++) {
     const layer = i / layers;
-    const m = new THREE.MeshStandardMaterial({ color, roughness: 1, side: THREE.FrontSide });
+    const m = new THREE.MeshStandardMaterial({ color, roughness: 1, side: THREE.FrontSide, envMapIntensity: 0.55 });
     m.defines = { USE_UV: '' };
     const tip = new THREE.Color(tipColor ?? color);
     m.onBeforeCompile = (sh) => {
@@ -359,7 +359,9 @@ export function addFur(target: THREE.Mesh, color: number, length: number, layers
         `#include <map_fragment>
          float furN = texture2D(furTex, vUv * furRepeat).r / 255.0 * 255.0;
          if (furN < furLayer * 0.95) discard;
-         diffuseColor.rgb = mix(diffuseColor.rgb * 0.62, tipCol, furLayer);`);
+         // sombra entre los pelos: la base de cada pelo queda más oscura (oclusión)
+         float occ = mix(0.42, 1.0, pow(furLayer, 0.8));
+         diffuseColor.rgb = mix(diffuseColor.rgb, tipCol, furLayer) * occ * (0.9 + furN * 0.15);`);
     };
     m.customProgramCacheKey = () => 'fur' + layer.toFixed(3);
     const shell = new THREE.Mesh(target.geometry, m);
@@ -380,8 +382,8 @@ export interface DogRig {
 }
 
 export function buildSamoyed(furLayers = 9): DogRig {
-  const WHITE = 0xe6e2da, TIP = 0xf2f0ec;
-  const base = new THREE.MeshStandardMaterial({ color: 0xd9d3c8, roughness: 1 });
+  const WHITE = 0xcbc4b6, TIP = 0xddd8cd; // blanco crema natural (no blanco puro)
+  const base = new THREE.MeshStandardMaterial({ color: 0xb4ac9e, roughness: 1, envMapIntensity: 0.5 });
   const black = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.3 });
   const root = new THREE.Group();
   const pivot = new THREE.Group(); pivot.position.y = 0.42; root.add(pivot);

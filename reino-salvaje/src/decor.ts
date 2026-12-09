@@ -3,7 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { World } from './world';
 import { fbm } from './util';
 import { CAMP, PATHS, POND, NEST } from './layout';
-import { glowTexture, plankTexture } from './textures';
+import { glowTexture } from './textures';
+import { pbrMaterial, worldUV } from './pbr';
 import { distToSegment } from './util';
 
 // Decoración extra del mundo: montañas nevadas, arbustos, helechos, piedras del camino,
@@ -47,54 +48,108 @@ export function gradientColors(g: THREE.BufferGeometry, bottom: THREE.Color, top
 
 // ------------------------------------------------------------------ casas
 
-export interface HouseMats { wall: THREE.Material; roof: THREE.Material; stone: THREE.Material; win: THREE.Material }
+export interface HouseMats { wall: THREE.Material; roof: THREE.Material; stone: THREE.Material; win: THREE.Material; beam?: THREE.Material; wood?: THREE.Material; thatch?: boolean }
 
-const plankMat = () => new THREE.MeshStandardMaterial({ map: plankTexture(), roughness: 0.85 });
-let sharedPlank: THREE.MeshStandardMaterial | null = null;
+let sharedPlank: THREE.Material | null = null;
 
-/** Casa medieval de dos pisos: base de piedra, piso alto de entramado que sobresale, tejado empinado. */
+/** Caja con textura proyectada en metros (para materiales PBR). */
+function box(w: number, h: number, d: number, m: THREE.Material, meters = 2) {
+  return new THREE.Mesh(worldUV(new THREE.BoxGeometry(w, h, d), meters), m);
+}
+
+/** Casa medieval de dos pisos: base de piedra, piso alto de entramado que sobresale, tejado de paja o de tejas. */
 export function buildHouse(w: number, d: number, m: HouseMats) {
-  sharedPlank ??= plankMat();
+  sharedPlank ??= m.wood ?? pbrMaterial('wood');
   const g = new THREE.Group();
-  const beam = new THREE.MeshStandardMaterial({ color: 0x3b2414, roughness: 0.9 });
-  const base = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 2.1, d + 0.2), m.stone);
+  const beam = m.beam ?? new THREE.MeshStandardMaterial({ color: 0x3b2414, roughness: 0.9 });
+  const base = box(w + 0.2, 2.1, d + 0.2, m.stone, 2.5);
   base.position.y = 0.85;
-  const upper = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 1.9, d + 0.6), m.wall);
+  const upper = box(w + 0.6, 1.9, d + 0.6, m.wall, 2);
   upper.position.y = 2.85;
   // vigas del voladizo
   for (let i = -2; i <= 2; i++) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, d + 0.9), beam);
+    const b = box(0.16, 0.16, d + 0.9, beam, 1.5);
     b.position.set((i / 2) * (w / 2), 1.85, 0);
     g.add(b);
   }
-  const roofH = d * 0.75;
-  const roofGeo = new THREE.CylinderGeometry(1, 1, w + 1.3, 3, 1);
-  roofGeo.rotateZ(Math.PI / 2);
-  const roof = new THREE.Mesh(roofGeo, m.roof);
-  roof.scale.set(1, roofH, (d + 1.4) / 1.732);
-  roof.position.y = 3.8 + roofH * 0.5;
-  const ridge = new THREE.Mesh(new THREE.BoxGeometry(w + 1.4, 0.18, 0.22), beam);
-  ridge.position.y = 3.8 + roofH * 1.5 - 0.05;
+  // entramado de madera (vigas a la vista sobre el yeso)
+  const W2 = (w + 0.6) / 2, D2 = (d + 0.6) / 2, t = 0.13;
+  const addBeam = (x0: number, y0: number, x1: number, y1: number, face: 'front' | 'back' | 'left' | 'right') => {
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    const b = box(len + t * 0.6, t, 0.08, beam, 1.5);
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    b.rotation.z = Math.atan2(y1 - y0, x1 - x0);
+    const holder = new THREE.Group();
+    holder.add(b); b.position.set(cx, cy, 0);
+    if (face === 'front') holder.position.z = D2 + 0.03;
+    if (face === 'back') { holder.position.z = -D2 - 0.03; holder.rotation.y = Math.PI; }
+    if (face === 'left') { holder.position.x = -W2 - 0.03; holder.rotation.y = -Math.PI / 2; }
+    if (face === 'right') { holder.position.x = W2 + 0.03; holder.rotation.y = Math.PI / 2; }
+    g.add(holder);
+  };
+  const y0 = 1.95, y1 = 3.75;
+  for (const face of ['front', 'back', 'left', 'right'] as const) {
+    const half = face === 'front' || face === 'back' ? W2 : D2;
+    addBeam(-half, y0, half, y0, face); addBeam(-half, y1, half, y1, face);
+    addBeam(-half + 0.07, y0, -half + 0.07, y1, face); addBeam(half - 0.07, y0, half - 0.07, y1, face);
+    if (face === 'front' || face === 'back') {
+      const wx = w * 0.3;
+      for (const sx of [-1, 1]) {
+        addBeam(sx * (wx - 0.5), y0, sx * (wx - 0.5), y1, face);
+        addBeam(sx * (wx + 0.5), y0, sx * (wx + 0.5), y1, face);
+        addBeam(sx * (half - 0.07), y0, sx * (wx + 0.5), y1, face);
+      }
+      addBeam(-(wx - 0.5), (y0 + y1) / 2, wx - 0.5, (y0 + y1) / 2, face);
+    } else {
+      addBeam(0, y0, 0, y1, face);
+      addBeam(-half + 0.07, y0, 0, y1, face); addBeam(half - 0.07, y0, 0, y1, face);
+    }
+  }
+  // tejado: dos faldones inclinados con alero
+  const hw = D2, rise = hw * 1.15;
+  const apex = 3.8 + rise, slope = rise / hw;
+  const over = 0.6, thick = m.thatch ? 0.45 : 0.18;
+  const run = hw + over, len = run * Math.hypot(1, slope);
+  const ang = Math.atan(slope);
+  for (const sz of [-1, 1]) {
+    const panel = box(w + (m.thatch ? 1.5 : 1.3), thick, len + 0.1, m.roof, m.thatch ? 1.5 : 2);
+    panel.rotation.x = sz * ang;
+    // centro del faldón, desplazado hacia afuera la mitad del grosor
+    const cz = sz * (run / 2 - 0.02), cy = apex - (run / 2) * slope + 0.02;
+    panel.position.set(0, cy + Math.cos(ang) * thick / 2, cz + sz * Math.sin(ang) * thick / 2);
+    g.add(panel);
+  }
+  const ridge = m.thatch
+    ? new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, w + 1.5, 10).rotateZ(Math.PI / 2), m.roof)
+    : box(w + 1.4, 0.18, 0.3, beam, 1.5);
+  ridge.position.y = apex + (m.thatch ? 0.32 : 0.12);
+  g.add(ridge);
   // hastiales (triángulos de pared bajo el tejado)
   const gable = new THREE.Shape();
-  gable.moveTo(-(d + 0.6) / 2, 0); gable.lineTo((d + 0.6) / 2, 0); gable.lineTo(0, roofH * 1.45); gable.closePath();
-  const gGeo = new THREE.ShapeGeometry(gable);
+  gable.moveTo(-(d + 0.6) / 2, 0); gable.lineTo((d + 0.6) / 2, 0); gable.lineTo(0, rise); gable.closePath();
+  const gGeo = worldUV(new THREE.ShapeGeometry(gable), 2);
   for (const sx of [-1, 1]) {
     const gm = new THREE.Mesh(gGeo, m.wall);
     gm.rotation.y = sx * Math.PI / 2;
     gm.position.set(sx * (w / 2 + 0.31), 3.8, 0);
     g.add(gm);
+    // vigas del hastial
+    const gb = new THREE.Group();
+    gb.rotation.y = sx * Math.PI / 2; gb.position.set(sx * (w / 2 + 0.34), 3.8, 0);
+    const bb = box(0.12, rise * 0.95, 0.06, beam, 1.5); bb.position.y = rise * 0.47;
+    gb.add(bb); g.add(gb);
   }
+  g.add(base, upper);
   // puerta con marco
-  const door = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.75, 0.08), sharedPlank);
+  const door = box(1.1, 1.75, 0.08, sharedPlank, 2);
   door.position.set(0, 0.95, d / 2 + 0.12);
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.95, 0.06), beam);
+  const frame = box(1.35, 1.95, 0.06, beam, 1.5);
   frame.position.set(0, 1.0, d / 2 + 0.1);
-  const step = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.18, 0.6), m.stone);
+  const step = box(1.6, 0.18, 0.6, m.stone, 2.5);
   step.position.set(0, 0.05, d / 2 + 0.35);
   const knob = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshStandardMaterial({ color: 0xc9a640, metalness: 0.8, roughness: 0.3 }));
   knob.position.set(0.35, 0.95, d / 2 + 0.18);
-  g.add(base, upper, roof, ridge, frame, door, step, knob);
+  g.add(frame, door, step, knob);
   // ventanas con contraventanas y maceteros con flores
   const shutterGeo = new THREE.BoxGeometry(0.4, 0.75, 0.05);
   const flowerCols = [0xe04060, 0xf0d040, 0xb060e0, 0xffffff];
@@ -111,9 +166,9 @@ export function buildHouse(w: number, d: number, m: HouseMats) {
       g.add(sh);
     }
     if (wy > 2) {
-      const box = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.18, 0.22), sharedPlank);
-      box.position.set(wx, wy - 0.45, wz + 0.12);
-      g.add(box);
+      const fbox = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.18, 0.22), sharedPlank);
+      fbox.position.set(wx, wy - 0.45, wz + 0.12);
+      g.add(fbox);
       for (let i = 0; i < 6; i++) {
         const f = new THREE.Mesh(new THREE.IcosahedronGeometry(0.07, 0), new THREE.MeshStandardMaterial({ color: flowerCols[i % 4], roughness: 0.6 }));
         f.position.set(wx - 0.33 + i * 0.13, wy - 0.3 + Math.random() * 0.05, wz + 0.12);
@@ -124,10 +179,11 @@ export function buildHouse(w: number, d: number, m: HouseMats) {
     }
   }
   // chimenea
-  const chim = new THREE.Mesh(new THREE.BoxGeometry(0.75, 3.2, 0.75), m.stone);
-  chim.position.set(w * 0.28, 4.6, -d * 0.18);
-  const cap = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.15, 0.95), m.stone);
-  cap.position.set(w * 0.28, 6.25, -d * 0.18);
+  const chimTop = apex - (d * 0.18) * slope + 1.1;
+  const chim = box(0.75, chimTop - 3.2, 0.75, m.stone, 2.5);
+  chim.position.set(w * 0.28, (chimTop + 3.2) / 2, -d * 0.18);
+  const cap = box(0.95, 0.15, 0.95, m.stone, 2.5);
+  cap.position.set(w * 0.28, chimTop + 0.07, -d * 0.18);
   g.add(chim, cap);
   // farol junto a la puerta
   const lanternGroup = new THREE.Group();
@@ -142,7 +198,7 @@ export function buildHouse(w: number, d: number, m: HouseMats) {
   g.traverse((c) => { if ((c as THREE.Mesh).isMesh && c !== flame) { c.castShadow = true; c.receiveShadow = true; } });
   return {
     group: g,
-    chimneyTop: new THREE.Vector3(w * 0.28, 6.4, -d * 0.18),
+    chimneyTop: new THREE.Vector3(w * 0.28, chimTop + 0.2, -d * 0.18),
     lantern: new THREE.Vector3(0.9, 1.92, d / 2 + 0.57),
   };
 }
@@ -242,7 +298,7 @@ export class Decorations {
       new THREE.IcosahedronGeometry(0.55, 2).translate(-0.45, 0.35, -0.15),
     ])!;
     g = jiggle(g, 0.4, 3.2);
-    gradientColors(g, new THREE.Color(0x1f3a14), new THREE.Color(0x7aab3a), 0, 1.1);
+    gradientColors(g, new THREE.Color(0x16260e), new THREE.Color(0x56702c), 0, 1.1);
     const mat = this.windMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }), 0.06);
     const n = this.world.mobile ? 220 : 420;
     const mesh = new THREE.InstancedMesh(g, mat, n);
@@ -273,7 +329,7 @@ export class Decorations {
       f.rotateY((i / 7) * Math.PI * 2);
       fronds.push(f);
     }
-    const g = gradientColors(mergeGeometries(fronds)!, new THREE.Color(0x2a4a18), new THREE.Color(0x8ac048), 0, 0.7);
+    const g = gradientColors(mergeGeometries(fronds)!, new THREE.Color(0x1e3212), new THREE.Color(0x5e7e30), 0, 0.7);
     const mat = this.windMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.8 }), 0.12);
     const n = this.world.mobile ? 300 : 700;
     const mesh = new THREE.InstancedMesh(g, mat, n);

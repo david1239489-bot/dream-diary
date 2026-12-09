@@ -11,4 +11,4 @@ CC0 = dominio público: se puede usar, modificar y distribuir sin pedir permiso 
 Más información: https://creativecommons.org/publicdomain/zero/1.0/deed.es
 
 ## Recursos generados por el juego
-Las demás texturas (suelo, corteza, piedra, tejas, tela, cuero, pelaje) y todos los sonidos y modelos se generan por código dentro del juego, sin archivos externos.
+Las demás texturas se generan por código dentro del juego (archivo `reino-salvaje/src/pbr.ts`), sin archivos externos: juegos PBR completos (color + relieve + rugosidad) de hierba, tierra, roca, muro de piedra, tablas, vigas, yeso, paja, tejas de madera, acero y corteza, además de las hojas de los árboles, la tela, el cuero y el pelaje. Todos los sonidos y modelos también se generan por código.

@@ -5,7 +5,9 @@ import { fbm, mulberry32, clamp, distToSegment, lerp } from './util';
 import {
   WORLD_BOUND, CAMP, POND, RUINS, NEST, PATHS, HOUSES, STALL, CAMPFIRE, APPLE_TREES,
 } from './layout';
-import { timberTexture, roofTexture, awningTexture, stoneTexture, webTexture, glowTexture, barkTexture, groundDetailTexture, noiseNormalTexture } from './textures';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { pbrMaterial, pbrSet, worldUV, setPBRQuality } from './pbr';
+import { leafAtlasTexture, awningTexture, webTexture, glowTexture } from './textures';
 import * as Deco from './decor';
 
 const SIZE = 200;           // lado del terreno en metros
@@ -92,7 +94,9 @@ export class World {
     scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xfff1d6, 2.6);
     this.sun.castShadow = true;
-    const sm = mobile ? 1024 : 2048;
+    const sm = mobile ? 1024 : 4096;
+    this.sun.shadow.radius = mobile ? 1 : 2.5;
+    setPBRQuality(mobile);
     this.sun.shadow.mapSize.set(sm, sm);
     const sc = this.sun.shadow.camera;
     sc.left = -32; sc.right = 32; sc.top = 32; sc.bottom = -32; sc.near = 1; sc.far = 200;
@@ -156,6 +160,7 @@ export class World {
     this.water = this.buildPond();
     this.buildCamp();
     this.fireLight = this.buildCampfire();
+    this.buildVillageProps();
     this.buildRuins();
     this.buildNest();
     this.buildTrees();
@@ -215,32 +220,34 @@ export class World {
   private buildTerrain() {
     const W = SEG + 1;
     const pos = new Float32Array(W * W * 3);
-    const col = new Float32Array(W * W * 3);
+    const col = new Float32Array(W * W * 3);   // tinte suave (variación de color)
+    const spl = new Float32Array(W * W * 3);   // mezcla: hierba, tierra, roca
     const c = new THREE.Color();
-    const grassA = new THREE.Color(0x4f7a2c), grassB = new THREE.Color(0x6d9a3a), dark = new THREE.Color(0x2f4a22);
-    const dirt = new THREE.Color(0x8a6a42), rock = new THREE.Color(0x77736a), sand = new THREE.Color(0xb9a77a);
-    const nestC = new THREE.Color(0x3d3a2c), moss = new THREE.Color(0x56704a);
+    const white = new THREE.Color(1, 1, 1), forest = new THREE.Color(0.62, 0.7, 0.55), dry = new THREE.Color(1.12, 1.04, 0.82);
+    const nestC = new THREE.Color(0.45, 0.42, 0.36), sand = new THREE.Color(1.35, 1.25, 1.05), moss = new THREE.Color(0.8, 0.95, 0.75);
     for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) {
       const k = j * W + i;
       const x = -SIZE / 2 + i * STEP, z = -SIZE / 2 + j * STEP, h = this.heights[k];
       pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z;
       const n = fbm(x * 0.08, z * 0.08, 2);
-      c.copy(grassA).lerp(grassB, n);
-      // bosque más oscuro lejos del campamento
+      c.copy(white).lerp(dry, smoothstep(0.55, 0.8, fbm(x * 0.03 + 7, z * 0.03, 2)) * 0.6);
+      c.multiplyScalar(0.88 + n * 0.24);
       const dCamp = Math.hypot(x - CAMP.x, z - CAMP.z);
-      c.lerp(dark, smoothstep(25, 60, dCamp) * 0.45);
+      c.lerp(forest, smoothstep(25, 60, dCamp) * 0.6);
       const nest = smoothstep(NEST.r + 6, NEST.r - 4, Math.hypot(x - NEST.x, z - NEST.z));
-      c.lerp(nestC, nest * 0.75);
+      c.lerp(nestC, nest * 0.7);
       const ruins = smoothstep(RUINS.r + 3, RUINS.r - 4, Math.hypot(x - RUINS.x, z - RUINS.z));
       c.lerp(moss, ruins * 0.5);
       const dPond = Math.hypot(x - POND.x, z - POND.z);
-      c.lerp(sand, smoothstep(POND.r + 2.5, POND.r - 1, dPond));
-      const path = smoothstep(2.6, 1.2, distToPaths(x, z) + (n - 0.5) * 1.2);
-      c.lerp(dirt, path * 0.9);
-      c.lerp(dirt, smoothstep(CAMP.r - 3, CAMP.r - 9, dCamp) * 0.35);
+      const sandF = smoothstep(POND.r + 2.5, POND.r - 1, dPond);
+      c.lerp(sand, sandF);
+      const path = smoothstep(2.4, 1.0, distToPaths(x, z) + (n - 0.5) * 1.4);
+      let dirtW = Math.max(path * 0.95, sandF, nest * 0.8, smoothstep(CAMP.r - 3, CAMP.r - 10, dCamp) * 0.45 * (0.6 + n * 0.8));
+      dirtW = Math.min(1, dirtW + smoothstep(0.6, 0.85, fbm(x * 0.05 - 3, z * 0.05 + 9, 2)) * 0.3);
       const e = Math.max(Math.abs(x), Math.abs(z));
-      c.lerp(rock, smoothstep(76, 84, e));
+      const rockW = smoothstep(76, 84, e);
       col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
+      spl[k * 3] = 1; spl[k * 3 + 1] = dirtW; spl[k * 3 + 2] = rockW;
     }
     const idx: number[] = [];
     for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) {
@@ -253,24 +260,53 @@ export class World {
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.setIndex(idx);
     geo.computeVertexNormals();
-    // pendientes fuertes = roca
+    // pendientes fuertes = roca; normalizamos la mezcla
     const nrm = geo.attributes.normal;
     const uv = new Float32Array(W * W * 2);
     for (let k = 0; k < W * W; k++) {
       const ny = nrm.getY(k);
-      const rockF = smoothstep(0.86, 0.7, ny);
-      c.setRGB(col[k * 3], col[k * 3 + 1], col[k * 3 + 2]).lerp(rock, rockF * 0.85);
-      // un toque más cálido y saturado (estilo animado)
-      c.offsetHSL(0, 0.06, 0);
-      col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
-      uv[k * 2] = pos[k * 3] / 3.5; uv[k * 2 + 1] = pos[k * 3 + 2] / 3.5;
+      const rockW = Math.max(spl[k * 3 + 2], smoothstep(0.86, 0.7, ny) * 0.9);
+      const dirtW = spl[k * 3 + 1] * (1 - rockW);
+      const grassW = Math.max(0, 1 - dirtW - rockW);
+      const s = grassW + dirtW + rockW;
+      spl[k * 3] = grassW / s; spl[k * 3 + 1] = dirtW / s; spl[k * 3 + 2] = rockW / s;
+      if (rockW > 0.3) { col[k * 3] = col[k * 3 + 1] = col[k * 3 + 2] = 0.9 + (col[k * 3] - 0.9) * 0.3; }
+      uv[k * 2] = pos[k * 3]; uv[k * 2 + 1] = pos[k * 3 + 2]; // en metros
     }
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    const detail = groundDetailTexture();
-    const nmap = noiseNormalTexture(256, 2.2);
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: 0.95, map: detail, normalMap: nmap, normalScale: new THREE.Vector2(0.45, 0.45),
-    }));
+    geo.setAttribute('splat', new THREE.BufferAttribute(spl, 3));
+    const g = pbrSet('grass'), d = pbrSet('dirt'), r = pbrSet('rock');
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 1, map: g.map, normalMap: g.normalMap, roughnessMap: g.roughnessMap,
+      normalScale: new THREE.Vector2(1, 1),
+    });
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.dirtMap = { value: d.map }; sh.uniforms.dirtN = { value: d.normalMap }; sh.uniforms.dirtR = { value: d.roughnessMap };
+      sh.uniforms.rockMap = { value: r.map }; sh.uniforms.rockN = { value: r.normalMap }; sh.uniforms.rockR = { value: r.roughnessMap };
+      sh.uniforms.scales = { value: new THREE.Vector3(1 / g.meters, 1 / d.meters, 1 / r.meters) };
+      sh.vertexShader = 'attribute vec3 splat; varying vec3 vSplat; varying vec2 vMeters;\n' + sh.vertexShader.replace('#include <uv_vertex>',
+        '#include <uv_vertex>\n vSplat = splat; vMeters = uv;');
+      sh.fragmentShader = `uniform sampler2D dirtMap, dirtN, dirtR, rockMap, rockN, rockR; uniform vec3 scales;
+        varying vec3 vSplat; varying vec2 vMeters; vec3 tW;
+        ` + sh.fragmentShader
+        .replace('#include <map_fragment>', `
+          vec2 uvG = vMeters * scales.x, uvD = vMeters * scales.y, uvR = vMeters * scales.z;
+          // alturas de cada material para mezclar de forma natural (la tierra asoma entre la hierba)
+          float hG = texture2D(roughnessMap, uvG).r, hD = texture2D(dirtR, uvD).r, hR = texture2D(rockR, uvR).r;
+          vec3 hw = vSplat + vec3(hG, hD, hR) * 0.6;
+          float hm = max(hw.x, max(hw.y, hw.z)) - 0.22;
+          tW = max(hw - hm, 0.0) * step(0.001, vSplat); tW /= (tW.x + tW.y + tW.z + 1e-4);
+          // dos escalas para que no se note la repetición
+          vec3 cG = mix(texture2D(map, uvG).rgb, texture2D(map, uvG * 0.23 + 0.31).rgb, 0.35);
+          vec3 cD = mix(texture2D(dirtMap, uvD).rgb, texture2D(dirtMap, uvD * 0.27 + 0.17).rgb, 0.3);
+          vec3 cR = texture2D(rockMap, uvR).rgb;
+          diffuseColor.rgb *= cG * tW.x + cD * tW.y + cR * tW.z;`)
+        .replace('#include <roughnessmap_fragment>', `
+          float roughnessFactor = roughness * (texture2D(roughnessMap, uvG).g * tW.x + texture2D(dirtR, uvD).g * tW.y + texture2D(rockR, uvR).g * tW.z);`)
+        .replace('texture2D( normalMap, vNormalMapUv ).xyz', '(texture2D(normalMap, uvG).xyz * tW.x + texture2D(dirtN, uvD).xyz * tW.y + texture2D(rockN, uvR).xyz * tW.z)');
+    };
+    mat.customProgramCacheKey = () => 'terrain-splat';
+    const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     this.group.add(mesh);
   }
@@ -323,18 +359,19 @@ export class World {
   }
 
   private buildCamp() {
-    const wallMat = new THREE.MeshStandardMaterial({ map: timberTexture(), roughness: 0.9 });
-    const roofTex = roofTexture();
-    roofTex.repeat.set(2, 2);
-    const roofMat = new THREE.MeshStandardMaterial({ map: roofTex, roughness: 0.8, normalMap: noiseNormalTexture(128, 3), side: THREE.DoubleSide });
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x5b3a22, roughness: 0.9 });
-    const stoneTex = stoneTexture(); stoneTex.repeat.set(2, 1);
-    const stoneMat = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.95, normalMap: noiseNormalTexture(128, 4) });
-    const winMat = new THREE.MeshStandardMaterial({ color: 0x1d1a14, emissive: 0xffa040, emissiveIntensity: 0 });
+    const wallMat = pbrMaterial('plaster');
+    const thatchMat = pbrMaterial('thatch', { side: THREE.DoubleSide }, 1.2);
+    const shingleMat = pbrMaterial('shingle', { side: THREE.DoubleSide });
+    const woodMat = pbrMaterial('wood');
+    const beamMat = pbrMaterial('beam');
+    const stoneMat = pbrMaterial('cobble', {}, 1.2);
+    const winMat = new THREE.MeshStandardMaterial({ color: 0x1d1a14, emissive: 0xffa040, emissiveIntensity: 0, roughness: 0.2, metalness: 0.1 });
     this.windowMat = winMat;
+    this.campMats = { wood: woodMat, beam: beamMat, stone: stoneMat };
 
     for (const h of HOUSES) {
-      const built = Deco.buildHouse(h.w, h.d, { wall: wallMat, roof: roofMat, stone: stoneMat, win: winMat });
+      const thatch = HOUSES.indexOf(h) !== 1;
+      const built = Deco.buildHouse(h.w, h.d, { wall: wallMat, roof: thatch ? thatchMat : shingleMat, stone: stoneMat, win: winMat, beam: beamMat, wood: woodMat, thatch });
       const house = built.group;
       this.place(house, h.x, h.z, h.rot, 0.2);
       house.updateMatrixWorld(true);
@@ -397,10 +434,16 @@ export class World {
     }
 
     // Barriles y cajas
-    const barrelGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.95, 12);
+    const barrelGeo = new THREE.LatheGeometry([0, 1, 2, 3, 4, 5, 6].map((i) => new THREE.Vector2(0.36 + Math.sin(i / 6 * Math.PI) * 0.07, -0.475 + i * 0.158)), 16);
+    const hoopGeo = new THREE.TorusGeometry(0.415, 0.022, 6, 20);
+    const hoopMat = pbrMaterial('metal', { color: 0x4a4440, metalness: 0.85 });
     for (const [bx, bz] of [[-7.5, 6.8], [-6.7, 7.4], [13.8, 2.3], [6.5, 18.6]]) {
-      const b = new THREE.Mesh(barrelGeo, woodMat);
-      b.castShadow = true;
+      const b = new THREE.Group();
+      const staves = new THREE.Mesh(barrelGeo, woodMat); b.add(staves);
+      for (const hy of [-0.33, 0.33]) {
+        const hoop = new THREE.Mesh(hoopGeo, hoopMat); hoop.position.y = hy; hoop.rotation.x = Math.PI / 2; b.add(hoop);
+      }
+      this.shadowAll(b);
       this.place(b, bx, bz).position.y += 0.47;
       this.collision.addCircle(bx, bz, 0.45);
     }
@@ -416,28 +459,32 @@ export class World {
     this.collision.addCircle(-3, -1, 0.2);
   }
   private windowMat!: THREE.MeshStandardMaterial;
+  campMats!: { wood: THREE.Material; beam: THREE.Material; stone: THREE.Material };
   readonly chimneys: THREE.Vector3[] = [];
   readonly lanterns: THREE.Vector3[] = [];
   private flag!: THREE.Mesh;
 
   private buildCampfire() {
     const g = new THREE.Group();
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x6f6a62, roughness: 1 });
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * Math.PI * 2;
-      const s = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22), stoneMat);
+    const stoneMat = pbrMaterial('rock', { color: 0xb0aaa0 }, 1.5);
+    const fireStone = smoothRock(0.22, 2, 0.5, 5, 1, 0.8);
+    for (let i = 0; i < 11; i++) {
+      const a = (i / 11) * Math.PI * 2;
+      const s = new THREE.Mesh(fireStone, stoneMat);
+      s.rotation.set(i, i * 2, 0); s.scale.set(1 + (i % 3) * 0.15, 0.8, 1);
       s.position.set(Math.cos(a) * 0.8, 0.1, Math.sin(a) * 0.8);
       g.add(s);
     }
-    const logMat = new THREE.MeshStandardMaterial({ color: 0x3b2414 });
+    const logMat = pbrMaterial('bark', {}, 1.4);
+    const charMat = new THREE.MeshStandardMaterial({ color: 0x1a120c, roughness: 1, emissive: 0xff3a00, emissiveIntensity: 0.25 });
     for (let i = 0; i < 4; i++) {
-      const l = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.1), logMat);
+      const l = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 1.1, 10), i % 2 ? charMat : logMat);
       l.rotation.z = Math.PI / 2 - 0.45; l.rotation.y = (i / 4) * Math.PI * 2;
       l.position.y = 0.25;
       g.add(l);
     }
-    const flameMat = new THREE.MeshBasicMaterial({ color: 0xffa030, transparent: true, opacity: 0.85 });
-    const flameMat2 = new THREE.MeshBasicMaterial({ color: 0xffe070, transparent: true, opacity: 0.9 });
+    const flameMat = new THREE.MeshBasicMaterial({ color: 0xff7a20, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false });
+    const flameMat2 = new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
     for (let i = 0; i < 3; i++) {
       const f = new THREE.Mesh(new THREE.ConeGeometry(0.32 - i * 0.08, 1 - i * 0.2, 7), i === 2 ? flameMat2 : flameMat);
       f.position.y = 0.55;
@@ -450,7 +497,7 @@ export class World {
     light.position.set(CAMPFIRE.x, this.heightAt(CAMPFIRE.x, CAMPFIRE.z) + 1.4, CAMPFIRE.z);
     this.group.add(light);
     // Troncos para sentarse
-    const seat = new THREE.CylinderGeometry(0.25, 0.25, 1.8, 8);
+    const seat = new THREE.CylinderGeometry(0.25, 0.27, 1.8, 14);
     seat.rotateZ(Math.PI / 2);
     for (const a of [0.6, 2.4, 4.3]) {
       const s = new THREE.Mesh(seat, logMat);
@@ -461,8 +508,81 @@ export class World {
     return light;
   }
 
+  /** Muros de piedra seca, leña apilada y faroles en poste, como en una aldea real. */
+  private buildVillageProps() {
+    const rockMat = pbrMaterial('rock', { color: 0xc8c2b6 }, 1.5);
+    const stoneGeos = [0, 1, 2].map((i) => smoothRock(0.32, 1, 0.5, 3.2, i * 5 + 2, 1));
+    const toWorld = (h: { x: number; z: number; rot: number }, lx: number, lz: number) => {
+      const c = Math.cos(h.rot), s = Math.sin(h.rot);
+      return { x: h.x + lx * c + lz * s, z: h.z - lx * s + lz * c };
+    };
+    const stones: THREE.Matrix4[][] = [[], [], []];
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), p = new THREE.Vector3();
+    let si = 0;
+    const wall = (ax: number, az: number, bx: number, bz: number) => {
+      const len = Math.hypot(bx - ax, bz - az);
+      const n = Math.floor(len / 0.5);
+      for (let i = 0; i <= n; i++) {
+        const t = i / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+        if (distToPaths(x, z) < 2.2 || Math.hypot(x - CAMPFIRE.x, z - CAMPFIRE.z) < 4) continue;
+        const y0 = this.heightAt(x, z);
+        for (let row = 0; row < 3; row++) {
+          const j = (si++ * 0.618) % 1;
+          e.set(j * 6, j * 9, j * 4); q.setFromEuler(e);
+          const k = 0.8 + j * 0.5;
+          sc.set(k * 1.2, k * (row === 2 ? 0.7 : 0.85), k);
+          p.set(x + (j - 0.5) * 0.2, y0 + 0.18 + row * 0.36, z + ((j * 7) % 1 - 0.5) * 0.2);
+          stones[si % 3].push(m.compose(p, q, sc).clone());
+        }
+        if (i % 2 === 0) this.collision.addCircle(x, z, 0.45);
+      }
+    };
+    const logMat = pbrMaterial('bark', {}, 1.4);
+    const endMat = new THREE.MeshStandardMaterial({ color: 0xa8865a, roughness: 0.9 });
+    const logGeo = new THREE.CylinderGeometry(0.12, 0.12, 1.1, 9).rotateX(Math.PI / 2);
+    for (const h of HOUSES) {
+      const a = toWorld(h, -h.w / 2 - 1.5, -h.d / 2 - 3), b = toWorld(h, h.w / 2 + 1.5, -h.d / 2 - 3);
+      const c = toWorld(h, h.w / 2 + 1.5, h.d / 2 + 0.5);
+      wall(a.x, a.z, b.x, b.z); wall(b.x, b.z, c.x, c.z);
+      // leña apilada junto a la casa
+      const wp = toWorld(h, -h.w / 2 - 0.9, h.d / 2 - 0.9);
+      const pile = new THREE.Group();
+      for (let row = 0; row < 3; row++) for (let i = 0; i < 4 - row; i++) {
+        const lg = new THREE.Mesh(logGeo, [logMat, endMat, endMat]);
+        lg.position.set(0, 0.12 + row * 0.21, (i - (3 - row) / 2) * 0.25);
+        lg.rotation.z = (i * 0.37) % 0.3;
+        pile.add(lg);
+      }
+      pile.rotation.y = h.rot;
+      this.shadowAll(pile);
+      this.place(pile, wp.x, wp.z, h.rot);
+      this.collision.addCircle(wp.x, wp.z, 0.6);
+    }
+    stones.forEach((list, i) => {
+      const im = new THREE.InstancedMesh(stoneGeos[i], rockMat, list.length);
+      list.forEach((mm, k) => im.setMatrixAt(k, mm));
+      im.castShadow = im.receiveShadow = true;
+      this.group.add(im);
+    });
+    // faroles en poste a la entrada de la aldea
+    const { beam } = this.campMats;
+    for (const [lx, lz] of [[3.5, -3], [-12.5, 19.5], [14, 13]] as [number, number][]) {
+      const g = new THREE.Group();
+      const post = new THREE.Mesh(worldUV(new THREE.BoxGeometry(0.16, 3.2, 0.16), 1.5), beam); post.position.y = 1.6;
+      const arm = new THREE.Mesh(worldUV(new THREE.BoxGeometry(0.7, 0.1, 0.1), 1.5), beam); arm.position.set(0.3, 3.05, 0);
+      const cage = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 0.34, 6), new THREE.MeshStandardMaterial({ color: 0x1c1c1c, metalness: 0.7, roughness: 0.5 }));
+      cage.position.set(0.58, 2.8, 0);
+      const flame = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), Deco.lanternFlameMat); flame.position.copy(cage.position);
+      g.add(post, arm, cage, flame);
+      this.shadowAll(g); flame.castShadow = false;
+      this.place(g, lx, lz);
+      this.collision.addCircle(lx, lz, 0.25);
+      this.lanterns.push(new THREE.Vector3(lx + 0.58, this.heightAt(lx, lz) + 2.6, lz));
+    }
+  }
+
   private buildRuins() {
-    const mat = new THREE.MeshStandardMaterial({ map: stoneTexture(), roughness: 1 });
+    const mat = pbrMaterial('cobble', {}, 1.2);
     const pillarGeo = new THREE.CylinderGeometry(0.55, 0.65, 1, 10);
     const pillars: [number, number, number][] = [
       [-6, -4, 4.5], [-2, -6, 2.1], [2, -6, 5], [6, -4, 1.4], [-6, 4, 3.2], [6, 4, 4.6], [-2, 6, 0.9], [2, 6, 2.8],
@@ -540,11 +660,11 @@ export class World {
 
   private buildTrees() {
     const rng = this.rng;
-    const barkMat = new THREE.MeshStandardMaterial({ map: barkTexture(), roughness: 1, normalMap: noiseNormalTexture(128, 3) });
-    const birchMat = new THREE.MeshStandardMaterial({ color: 0xc9c4b8, roughness: 0.85 });
+    const barkMat = pbrMaterial('bark', {}, 1.4);
+    const birchMat = new THREE.MeshStandardMaterial({ color: 0xbdb8ac, roughness: 0.85, normalMap: pbrSet('bark').normalMap, normalScale: new THREE.Vector2(0.6, 0.6) });
     // Follaje que se mece con el viento (más arriba = más movimiento)
-    const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, flatShading: true });
-    leafMat.onBeforeCompile = (shader) => {
+    const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+    const wind = (shader: THREE.WebGLProgramParametersWithUniforms) => {
       shader.uniforms.time = this.grassUniforms.time;
       shader.vertexShader = 'uniform float time;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         vec4 wpT = instanceMatrix * vec4(0.0,0.0,0.0,1.0);
@@ -552,7 +672,15 @@ export class World {
         float swT = (sin(time * 0.9 + wpT.x * 0.13 + wpT.z * 0.11) * 0.6 + sin(time * 2.3 + wpT.z * 0.4) * 0.2) * 0.022 * hT;
         transformed.x += swT; transformed.z += swT * 0.6;`);
     };
-    const dk = new THREE.Color(0x12200c), lt = new THREE.Color(0x7aa848);
+    leafMat.onBeforeCompile = wind;
+    const cardMat = (kind: 'broad' | 'needle' | 'birch') => {
+      const m = new THREE.MeshStandardMaterial({ map: leafAtlasTexture(kind), alphaTest: 0.45, side: THREE.DoubleSide, vertexColors: true, roughness: 0.75 });
+      m.onBeforeCompile = wind;
+      m.customProgramCacheKey = () => 'leafcard';
+      return m;
+    };
+    const broadMat = cardMat('broad'), needleMat = cardMat('needle'), birchCardMat = cardMat('birch');
+    const dk = new THREE.Color(0x0e180a), lt = new THREE.Color(0x4a6a2c);
 
     // Pino: 5 pisos de ramas irregulares
     const pineParts: THREE.BufferGeometry[] = [];
@@ -563,7 +691,7 @@ export class World {
       g.translate(0, 2.4 + i * 1.05, 0);
       pineParts.push(g);
     }
-    const pineLeaves = Deco.gradientColors(mergeGeometries(pineParts)!, dk, new THREE.Color(0x6a9a48), 1.5, 7.5);
+    const pineLeaves = Deco.gradientColors(mergeGeometries(pineParts)!, dk, new THREE.Color(0x2e4a26), 1.5, 7.5);
     const pineTrunk = new THREE.CylinderGeometry(0.16, 0.34, 3.4, 7); pineTrunk.translate(0, 1.7, 0);
 
     // Roble: tronco con ramas + muchas nubes de hojas
@@ -594,11 +722,18 @@ export class World {
       const g = Deco.jiggle(new THREE.IcosahedronGeometry(r, 2), 0.3, 2.2, i * 11 + 3);
       g.scale(1, 1.35, 1); g.translate(x, y, z); birchParts.push(g);
     });
-    const birchLeaves = Deco.gradientColors(mergeGeometries(birchParts)!, new THREE.Color(0x3a5a18), new THREE.Color(0xd8e070), 3, 7.5);
+    const birchLeaves = Deco.gradientColors(mergeGeometries(birchParts)!, new THREE.Color(0x1e2e10), new THREE.Color(0x5a6a2a), 3, 7.5);
     const birchTrunk = new THREE.CylinderGeometry(0.13, 0.2, 5.4, 7); birchTrunk.translate(0, 2.7, 0);
 
     const N = this.mobile ? 400 : 620;
+    const cardK = this.mobile ? 0.5 : 1;
+    const pineCards = leafCards(pineLeaves, Math.round(90 * cardK), 1.25, true, 1, new THREE.Color(0x3a5030), new THREE.Color(0xb0c890));
+    const oakCards = leafCards(oakLeaves, Math.round(150 * cardK), 1.3, false, 2, new THREE.Color(0x3a4a26), new THREE.Color(0xdce8b0));
+    const birchCards = leafCards(birchLeaves, Math.round(110 * cardK), 1.0, false, 3, new THREE.Color(0x4a5a28), new THREE.Color(0xf0f0b8));
+    // el volumen interior queda un poco más pequeño y oscuro: hace de sombra entre las hojas
+    for (const g of [pineLeaves, oakLeaves, birchLeaves]) shrinkToAxis(g, 0.86);
     const mk = (g: THREE.BufferGeometry, m: THREE.Material) => new THREE.InstancedMesh(g, m, N);
+    const pineC = mk(pineCards, needleMat), oakC = mk(oakCards, broadMat), birC = mk(birchCards, birchCardMat);
     const pineT = mk(pineTrunk, barkMat), pineL = mk(pineLeaves, leafMat);
     const oakTr = mk(oakTrunk, barkMat), oakL = mk(oakLeaves, leafMat);
     const birT = mk(birchTrunk, birchMat), birL = mk(birchLeaves, leafMat);
@@ -614,22 +749,22 @@ export class World {
       const enchanted = fbm(x * 0.03 + 50, z * 0.03, 2) > 0.62 && z < -20;
       if (kind === 'pine') {
         if (cnt.pine >= N) return;
-        pineT.setMatrixAt(cnt.pine, m); pineL.setMatrixAt(cnt.pine, m);
+        pineT.setMatrixAt(cnt.pine, m); pineL.setMatrixAt(cnt.pine, m); pineC.setMatrixAt(cnt.pine, m); pineC.setColorAt(cnt.pine, col);
         col.setHSL(0.27 + rng() * 0.08, 0.35 + rng() * 0.2, 0.75 + rng() * 0.35);
         if (enchanted) col.setHSL(0.5 + rng() * 0.08, 0.45, 0.85);
         pineL.setColorAt(cnt.pine++, col);
       } else if (kind === 'birch') {
         if (cnt.birch >= N) return;
-        birT.setMatrixAt(cnt.birch, m); birL.setMatrixAt(cnt.birch, m);
+        birT.setMatrixAt(cnt.birch, m); birL.setMatrixAt(cnt.birch, m); birC.setMatrixAt(cnt.birch, m);
         col.setHSL(0.15 + rng() * 0.08, 0.4, 0.85 + rng() * 0.2);
-        birL.setColorAt(cnt.birch++, col);
+        birC.setColorAt(cnt.birch, col); birL.setColorAt(cnt.birch++, col);
       } else {
         if (cnt.oak >= N) return;
-        oakTr.setMatrixAt(cnt.oak, m); oakL.setMatrixAt(cnt.oak, m);
+        oakTr.setMatrixAt(cnt.oak, m); oakL.setMatrixAt(cnt.oak, m); oakC.setMatrixAt(cnt.oak, m);
         col.setHSL(0.24 + rng() * 0.08, 0.35 + rng() * 0.25, 0.8 + rng() * 0.3);
         if (enchanted) col.setHSL(0.78 + rng() * 0.1, 0.5, 0.95);
         if (kind === 'apple') col.setHSL(0.27, 0.55, 0.95);
-        oakL.setColorAt(cnt.oak++, col);
+        oakC.setColorAt(cnt.oak, col); oakL.setColorAt(cnt.oak++, col);
       }
       this.collision.addCircle(x, z, (kind === 'birch' ? 0.3 : 0.45) * scale);
       const gy = p.y;
@@ -659,17 +794,17 @@ export class World {
       const kind = r < 0.5 ? 'pine' : r < 0.82 ? 'oak' : 'birch';
       addTree(x, z, kind, 0.8 + rng() * 0.6);
     }
-    const all = [pineT, pineL, oakTr, oakL, birT, birL];
+    const all = [pineT, pineL, oakTr, oakL, birT, birL, pineC, oakC, birC];
     for (const im of all) { im.castShadow = true; im.receiveShadow = true; }
-    pineT.count = pineL.count = cnt.pine; oakTr.count = oakL.count = cnt.oak; birT.count = birL.count = cnt.birch;
-    for (const im of [pineL, oakL, birL]) if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    pineT.count = pineL.count = pineC.count = cnt.pine; oakTr.count = oakL.count = oakC.count = cnt.oak; birT.count = birL.count = birC.count = cnt.birch;
+    for (const im of [pineL, oakL, birL, pineC, oakC, birC]) if (im.instanceColor) im.instanceColor.needsUpdate = true;
     this.group.add(...all);
   }
 
   private buildRocks() {
     const rng = this.rng;
-    const geo = new THREE.DodecahedronGeometry(1, 0);
-    const mat = new THREE.MeshStandardMaterial({ color: 0x86827a, roughness: 1, flatShading: true });
+    const geo = smoothRock(1, 2, 0.45, 1.6, 3, 1.6);
+    const mat = pbrMaterial('rock', {}, 1.5);
     const n = 140;
     const rocks = new THREE.InstancedMesh(geo, mat, n);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
@@ -696,7 +831,7 @@ export class World {
     const rng = this.rng;
     // Un mechón: 3 hojas cruzadas
     const blade = (rot: number) => {
-      const g = new THREE.PlaneGeometry(0.1, 0.55, 1, 3);
+      const g = new THREE.PlaneGeometry(0.07, 0.5, 1, 3);
       g.translate(0, 0.275, 0);
       const pos = g.attributes.position;
       for (let i = 0; i < pos.count; i++) {
@@ -710,13 +845,14 @@ export class World {
     const tuft = mergeGeometries([blade(0), blade(2.1), blade(4.2)])!;
     const cols: number[] = [];
     const pos = tuft.attributes.position;
-    const base = new THREE.Color(0x24461a), tip = new THREE.Color(0x86b44c), c = new THREE.Color();
+    const base = new THREE.Color(0x34441e), tip = new THREE.Color(0x98a65a), c = new THREE.Color();
     for (let i = 0; i < pos.count; i++) { c.copy(base).lerp(tip, pos.getY(i) / 0.55); cols.push(c.r, c.g, c.b); }
     tuft.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9 });
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.time = this.grassUniforms.time;
-      shader.vertexShader = 'uniform float time;\n' + shader.vertexShader.replace(
+      // normales hacia arriba: la hierba recibe la luz como el suelo (sin briznas negras a contraluz)
+      shader.vertexShader = 'uniform float time;\n' + shader.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);').replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
          vec4 wp = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
@@ -725,7 +861,7 @@ export class World {
          transformed.z += sway * position.y * position.y * 0.3;`,
       );
     };
-    const N = this.mobile ? 9000 : 22000;
+    const N = this.mobile ? 9000 : 30000;
     const grass = new THREE.InstancedMesh(tuft, mat, N);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0), tint = new THREE.Color();
@@ -744,7 +880,7 @@ export class World {
       p.set(x, h - 0.03, z);
       m.compose(p, q, s);
       grass.setMatrixAt(k, m);
-      grass.setColorAt(k, tint.setHSL(0.22 + rng() * 0.08, 0.5, 0.75 + rng() * 0.3));
+      grass.setColorAt(k, tint.setHSL(0.17 + rng() * 0.08, 0.3 + rng() * 0.2, 0.62 + rng() * 0.3));
       k++;
     }
     grass.count = k;
@@ -830,7 +966,7 @@ export class World {
     this.sun.position.copy(focus).addScaledVector(lightDir, 80);
     this.sun.target.position.copy(focus);
     const sunCol = new THREE.Color(0xfff1d6).lerp(new THREE.Color(0xff9a50), duskF * 0.7);
-    if (elev > -0.05) { this.sun.color.copy(sunCol); this.sun.intensity = 0.25 + dayF * 2.2; }
+    if (elev > -0.05) { this.sun.color.copy(sunCol); this.sun.intensity = 0.25 + dayF * 1.95; }
     else { this.sun.color.set(0x9fb4ff); this.sun.intensity = 0.7; }
 
     const skyTopDay = new THREE.Color(0x1f5fc0), skyBotDay = new THREE.Color(0x8fbfe6);
@@ -888,4 +1024,76 @@ export class World {
     const mins = Math.floor(this.timeOfDay * 24 * 60);
     return `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
   }
+}
+
+/** Piedra orgánica de superficie suave con textura en metros. */
+export function smoothRock(r: number, detail: number, amount: number, freq: number, seed: number, meters: number) {
+  let g = Deco.jiggle(new THREE.IcosahedronGeometry(r, detail), amount, freq, seed);
+  g.deleteAttribute('normal'); g.deleteAttribute('uv');
+  g = mergeVertices(g);
+  g.computeVertexNormals();
+  return worldUV(g, meters);
+}
+
+/** Acerca los vértices al eje del árbol (para el volumen interior del follaje). */
+function shrinkToAxis(g: THREE.BufferGeometry, k: number) {
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * k, p.getY(i), p.getZ(i) * k);
+  g.computeVertexNormals();
+}
+
+/**
+ * Tarjetas de hojas (planos con textura recortada) repartidas sobre la superficie de la copa.
+ * Las normales apuntan hacia afuera del árbol para que la luz se vea suave y con volumen.
+ */
+function leafCards(src: THREE.BufferGeometry, count: number, size: number, flat: boolean, seed: number, cDark: THREE.Color, cLight: THREE.Color) {
+  const rng = mulberry32(seed * 977);
+  const sp = src.attributes.position;
+  let minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < sp.count; i++) { minY = Math.min(minY, sp.getY(i)); maxY = Math.max(maxY, sp.getY(i)); }
+  const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [];
+  const v = new THREE.Vector3(), n = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), cpt = new THREE.Vector3();
+  const c = new THREE.Color();
+  for (let k = 0; k < count; k++) {
+    v.fromBufferAttribute(sp, Math.floor(rng() * sp.count));
+    // un poco hacia adentro o afuera de la superficie
+    n.set(v.x, (v.y - (minY + maxY) / 2) * 0.35 + 0.01, v.z).normalize();
+    v.addScaledVector(n, (rng() - 0.6) * 0.35 * size);
+    const s = size * (0.75 + rng() * 0.5);
+    if (flat) { // ramas de pino: casi horizontales, caídas hacia afuera
+      const ang = Math.atan2(v.z, v.x);
+      a.set(Math.cos(ang), -0.35 - rng() * 0.2, Math.sin(ang)).normalize();
+      b.set(-Math.sin(ang), (rng() - 0.5) * 0.3, Math.cos(ang)).normalize();
+    } else {
+      a.set(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize();
+      b.set(rng() - 0.5, rng() - 0.5, rng() - 0.5).cross(a);
+      if (b.lengthSq() < 1e-6) b.set(0, 1, 0).cross(a);
+      b.normalize();
+    }
+    const q = Math.floor(rng() * 4), u0 = (q % 2) * 0.5, v0 = Math.floor(q / 2) * 0.5;
+    const corners: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    const t = Math.min(1, Math.max(0, (v.y - minY) / (maxY - minY)));
+    c.copy(cDark).lerp(cLight, Math.pow(t, 0.8) * (0.75 + rng() * 0.25));
+    const quad: number[] = [];
+    for (const [cx, cy] of corners) {
+      cpt.copy(v).addScaledVector(a, cx * s * 0.5).addScaledVector(b, cy * s * 0.5);
+      quad.push(cpt.x, cpt.y, cpt.z);
+    }
+    for (const i of [0, 1, 2, 0, 2, 3]) {
+      const [cx, cy] = corners[i];
+      pos.push(quad[i * 3], quad[i * 3 + 1], quad[i * 3 + 2]);
+      n.set(quad[i * 3], (quad[i * 3 + 1] - (minY + maxY) / 2) * 0.6 + 0.4, quad[i * 3 + 2]);
+      if (n.lengthSq() < 1e-6) n.set(0, 1, 0);
+      n.normalize();
+      nor.push(n.x, n.y, n.z);
+      uv.push(u0 + (cx + 1) * 0.25, v0 + (cy + 1) * 0.25);
+      col.push(c.r, c.g, c.b);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
 }
