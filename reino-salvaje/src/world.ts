@@ -6,7 +6,8 @@ import {
   WORLD_BOUND, CAMP, POND, RUINS, NEST, PATHS, HOUSES, STALL, CAMPFIRE, APPLE_TREES,
 } from './layout';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { pbrMaterial, pbrSet, worldUV, setPBRQuality } from './pbr';
+import { pbrMaterial, pbrSet, worldUV } from './pbr';
+import { QUALITY } from './quality';
 import { leafAtlasTexture, awningTexture, webTexture, glowTexture } from './textures';
 import * as Deco from './decor';
 
@@ -94,9 +95,8 @@ export class World {
     scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xfff1d6, 2.6);
     this.sun.castShadow = true;
-    const sm = mobile ? 1024 : 4096;
-    this.sun.shadow.radius = mobile ? 1 : 2.5;
-    setPBRQuality(mobile);
+    const sm = QUALITY === 'baja' ? 1024 : 4096;
+    this.sun.shadow.radius = QUALITY === 'baja' ? 1 : 2.5;
     this.sun.shadow.mapSize.set(sm, sm);
     const sc = this.sun.shadow.camera;
     sc.left = -32; sc.right = 32; sc.top = 32; sc.bottom = -32; sc.near = 1; sc.far = 200;
@@ -861,7 +861,7 @@ export class World {
          transformed.z += sway * position.y * position.y * 0.3;`,
       );
     };
-    const N = this.mobile ? 9000 : 30000;
+    const N = QUALITY === 'ultra' ? 45000 : this.mobile ? 9000 : 30000;
     const grass = new THREE.InstancedMesh(tuft, mat, N);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0), tint = new THREE.Color();

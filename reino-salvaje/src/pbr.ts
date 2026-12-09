@@ -9,9 +9,9 @@ export interface PBRSet { map: THREE.Texture; normalMap: THREE.Texture; roughnes
 type Kind = 'grass' | 'dirt' | 'rock' | 'cobble' | 'wood' | 'beam' | 'plaster' | 'thatch' | 'shingle' | 'metal' | 'bark';
 
 const cache = new Map<string, PBRSet>();
-let SIZE = 512;
-/** En móviles usamos texturas más pequeñas. */
-export function setPBRQuality(mobile: boolean) { SIZE = mobile ? 256 : 512; }
+import { TEX_SIZE, QUALITY } from './quality';
+const SIZE = TEX_SIZE;
+const ANISO = QUALITY === 'ultra' ? 16 : 8;
 
 // ------------------------------------------------------------ ruido repetible
 function hash(x: number, y: number, s: number) {
@@ -176,7 +176,7 @@ function generate(kind: Kind): { gen: (u: number, v: number) => Sample; strength
 }
 
 function build(kind: Kind): PBRSet {
-  const N = kind === 'metal' ? Math.min(SIZE, 256) : SIZE;
+  const N = kind === 'metal' ? Math.min(SIZE, 512) : SIZE;
   const { gen, strength, meters } = generate(kind);
   const H = new Float32Array(N * N);
   const col = new Uint8ClampedArray(new ArrayBuffer(N * N * 4));
@@ -203,7 +203,7 @@ function build(kind: Kind): PBRSet {
     const t = new THREE.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.anisotropy = 8;
+    t.anisotropy = ANISO;
     return t;
   };
   return { map: tex(col, true), normalMap: tex(nrm, false), roughnessMap: tex(rgh, false), meters };

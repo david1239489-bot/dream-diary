@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { pixelRatio } from './quality';
 import { World } from './world';
 import { PostFX } from './post';
 import { Input } from './input';
@@ -53,7 +54,7 @@ export class Game {
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
     this.mobile = 'ontouchstart' in window || matchMedia('(pointer: coarse)').matches;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.mobile, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.mobile ? 1.25 : 1.75));
+    this.renderer.setPixelRatio(pixelRatio());
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -96,6 +97,7 @@ export class Game {
 
   private resize() {
     const w = innerWidth, h = innerHeight;
+    this.renderer.setPixelRatio(pixelRatio());
     this.renderer.setSize(w, h, false);
     this.post?.setSize(w, h);
     this.camera.aspect = w / h;

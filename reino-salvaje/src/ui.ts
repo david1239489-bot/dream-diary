@@ -1,3 +1,4 @@
+import { QUALITY, setQuality, type Quality } from './quality';
 import * as THREE from 'three';
 import type { Game } from './game';
 import { ITEMS, FRUITS, GEAR, TOTAL_EXOTIC_FRUITS, repairCost } from './items';
@@ -223,6 +224,11 @@ export class UI {
         <label class="slider">Música <input type="range" id="v-mus" min="0" max="1" step="0.05" value="${v.music}"></label>
         <label class="slider">Efectos <input type="range" id="v-sfx" min="0" max="1" step="0.05" value="${v.sfx}"></label>
         <label class="slider">Volumen general <input type="range" id="v-mas" min="0" max="1" step="0.05" value="${v.master}"></label>
+        <label class="slider">Calidad gráfica <select id="p-q">
+          <option value="baja"${QUALITY === 'baja' ? ' selected' : ''}>Baja (teléfono)</option>
+          <option value="normal"${QUALITY === 'normal' ? ' selected' : ''}>Normal</option>
+          <option value="ultra"${QUALITY === 'ultra' ? ' selected' : ''}>Ultra 4K</option>
+        </select></label>
         <details><summary>Controles</summary>${this.controlsHTML()}</details>
         <button id="p-exit">Guardar y salir al menú</button>
       </div>`, 'narrow');
@@ -232,6 +238,11 @@ export class UI {
     });
     bind('#v-mus', 'music'); bind('#v-sfx', 'sfx'); bind('#v-mas', 'master');
     parch.querySelector('#p-exit')!.addEventListener('click', () => { this.g.save(true); location.reload(); });
+    parch.querySelector('#p-q')!.addEventListener('change', (e) => {
+      // las texturas se crean al cargar: guardamos la partida y recargamos con la nueva calidad
+      setQuality((e.target as HTMLSelectElement).value as Quality);
+      this.g.save(true); location.reload();
+    });
   }
 
   // ------------------------------------------------------------ inventario
